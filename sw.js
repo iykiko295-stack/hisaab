@@ -1,7 +1,7 @@
 // حساب: keeps the app on the device so it opens without internet (same as ألواني).
 // When the app changes, change the name below (hisaab-v2, v3 ...): tablets then fetch every file again.
 // Everything the app needs is in these files.
-const CACHE = 'hisaab-v1';
+const CACHE = 'hisaab-v2';
 const FILES = ['./', './index.html', './manifest.webmanifest', './icon-64.png', './icon-180.png', './icon-192.png', './icon-512.png'];
 self.addEventListener('install', e => {
   // 'reload' skips the browser's own short-term copy, so the new cache really holds the new files

@@ -76,9 +76,8 @@ h1{margin:0;font-size:clamp(34px,6vh,60px);line-height:1}
 .ob{display:block}
 .it{position:relative;width:var(--o);height:var(--o);padding:6%;transition:opacity .6s,transform .6s}
 .it.gone{opacity:.13;transform:scale(.7);filter:grayscale(1)}
-.it.hit::before,.it.lit::before{content:"";position:absolute;inset:2%;border-radius:50%;background:#FFE7A3;z-index:-1}
+.it.hit::before{content:"";position:absolute;inset:2%;border-radius:50%;background:#FFE7A3;z-index:-1}
 .it{z-index:0}
-.it.lit{animation:pop .45s}
 .it.yay{animation:hop .7s}
 .it b{position:absolute;inset:0;display:grid;place-items:center;font-size:calc(var(--o)*.62);color:var(--ink);-webkit-text-stroke:.16em #fff;paint-order:stroke fill;pointer-events:none;animation:rise 1s forwards}
 .it.nudge{animation:nudge .5s}
@@ -89,6 +88,7 @@ h1{margin:0;font-size:clamp(34px,6vh,60px);line-height:1}
 .ans.no{animation:shake .4s;opacity:.4}
 .ans.yes{background:var(--ok);color:#fff;animation:pop .5s}
 .wait .ans{pointer-events:none}
+.hold .ans{opacity:.3}
 
 .sheet{position:fixed;inset:0;z-index:7;background:rgba(242,246,250,.94);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5vh;padding:24px}
 .sheet .bird,.sheet .moon{width:min(240px,34vh);height:auto}
@@ -215,6 +215,7 @@ const Sound = {
   },
   tick(i) { this.tone(440 * Math.pow(2, [0, 2, 4, 7, 9][i % 5] / 12 + Math.floor(i / 5) * .25), .16, { gain: .07, type: 'triangle' }); },
   puff() { this.tone(600, .2, { gain: .05, slide: 300 }); },
+  step() { this.tone(783.99, .2, { gain: .09 }); this.tone(1174.66, .32, { gain: .08, when: .09 }); },
   miss() { this.tone(260, .2, { gain: .08, slide: 180 }); },
   win() {
     [523.25, 659.25, 783.99, 1046.5, 1318.51].forEach((f, i) => this.tone(f, .38, { type: 'triangle', gain: .075, when: i * .09 }));
@@ -295,14 +296,16 @@ function make() {
   // neighbours of the answer; the window slides, so the answer is not always the middle number
   const k = s.level < 3 ? 3 : 4, from = Math.max(op0(q), q.ans - rnd(0, k - 1));
   q.opts = Array.from({ length: k }, (_, i) => from + i);
-  for (let i = k - 1; i > 0; i--) { const j = rnd(0, i); [q.opts[i], q.opts[j]] = [q.opts[j], q.opts[i]]; }
+  shuffle(q.opts);
   q.pic = pick(Object.keys(PICS)); q.name = PICS[q.pic][0]; q.tries = 0; q.count = 0;
+  q.counting = q.op === 'n';      // she taps the pictures to count them, and the numbers wait until she has
   // the last level: one number as a numeral at first, then numerals only; a hint brings all the pictures
   q.show = !L.numerals ? 'all' : s.streak < 2 ? 'some' : 'none';
   return q;
 }
+const shuffle = a => { for (let i = a.length - 1; i > 0; i--) { const j = rnd(0, i); [a[i], a[j]] = [a[j], a[i]]; } };
 const op0 = q => q.op === 'n' ? 1 : 0;
-const words = q => q.op === 'n' ? (q.count < q.a ? `Tap the ${q.name}, and count them!` : `How many ${q.name}?`) : `What is ${q.a} ${q.op === '+' ? 'plus' : 'take away'} ${q.b}?`;
+const words = q => q.counting ? `Tap the ${q.name}, and count them!` : q.op === 'n' ? `How many ${q.name}?` : `What is ${q.a} ${q.op === '+' ? 'plus' : 'take away'} ${q.b}?`;
 
 function draw() {
   const q = Q, item = '<button class="it">' + PICS[q.pic][1] + '</button>', grp = (n, t, c = '') => `<div class="grp ${c}" data-n="${n}" style="${tint(t)}">${item.repeat(n)}</div>`;
@@ -310,7 +313,7 @@ function draw() {
   $('game').classList.toggle('bigsum', q.show === 'none');
   $('stage').innerHTML = q.show === 'none' ? '' : q.show === 'some' ? card + sign + grp(q.b, 2) : q.op === '+' ? grp(q.a, 1) + sign + grp(q.b, 2) : grp(q.a, 1);
   fit();
-  if (q.op === 'n') $('stage').querySelectorAll('.it').forEach(el => el.addEventListener('pointerdown', () => countTap(el)));
+  $('stage').querySelectorAll('.it').forEach(el => el.addEventListener('pointerdown', () => countTap(el)));
 }
 // the biggest picture size at which every group fits
 function fit() {
@@ -331,19 +334,19 @@ function answers() {
 }
 function countTap(el) {
   const q = Q; idle = 0;
-  if (q.count >= q.a) return;
+  if (!q.counting || el.classList.contains('gone')) return;
   if (el.classList.contains('hit')) { el.classList.remove('nudge'); void el.offsetWidth; el.classList.add('nudge'); return; }
   const t = ++run; el.classList.add('hit'); q.count++;
   el.insertAdjacentHTML('beforeend', `<b>${q.count}</b>`);
   Sound.tick(q.count - 1);
   const said = say(q.count);
-  if (q.count === q.a) said.then(async () => { if (t !== run) return; answers(); await say(words(q)); });
+  if (q.count === live().length) { q.counting = false; said.then(() => { if (t !== run) return; answers(); say(words(q)); }); }
 }
 
 async function ask() {
   const t = ++run, q = Q; idle = 0;
-  if (q.op !== '-' || q.show !== 'all') return say(words(q));
-  const its = [...$('stage').querySelectorAll('.it')]; its.forEach(e => e.classList.remove('gone', 'lit'));
+  if (q.op !== '-' || q.show !== 'all' || q.tries) return say(words(q));
+  const its = [...$('stage').querySelectorAll('.it')]; its.forEach(e => e.classList.remove('gone'));
   const said = say(words(q));
   await sleep(1100);
   for (const e of its.slice(q.ans)) { if (t !== run) return; e.classList.add('gone'); Sound.puff(); await sleep(350); }
@@ -353,12 +356,18 @@ async function ask() {
 async function next() {
   if (played >= BREAK_MIN * 60) { played = 0; if (await sheet(`<div class="moon">${MOON}</div>`, 'You played so well! Time for a little rest. Bye bye!', [['calm', '<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.400" stroke-linejoin="round" stroke-linecap="round"><path d="M3 11.500L12 4l9 7.500M6 10v10h12V10"/></svg>'], ['', PLAY]]) === 0) return home(); }
   Q = make(); s.max = Math.max(s.max, s.level);
-  $('game').classList.remove('wait');
+  $('game').classList.remove('wait', 'hold');
   $('stars').textContent = s.stars;
   $('mini').innerHTML = LEVELS.map((_, i) => `<i class="${i === s.level ? 'now' : i < s.max ? 'on' : ''}"></i>`).join('');
   $('sum').innerHTML = Q.op === 'n' ? '<span class="q">?</span>' : `<span>${Q.a}</span><span class="op">${Q.op === '+' ? '+' : '−'}</span><span>${Q.b}</span><span class="op">=</span><span class="q">?</span>`;
   $('answers').innerHTML = ''; if (Q.op !== 'n') answers();
-  draw(); ask();
+  draw();
+  const said = ask(), t = run;
+  if (Q.op === 'n') return;
+  // the numbers wake up once she has heard the question
+  $('game').classList.add('wait', 'hold');
+  await Promise.race([said, sleep(3500)]);
+  if (t === run) $('game').classList.remove('wait', 'hold');
 }
 
 async function answer(btn) {
@@ -367,13 +376,14 @@ async function answer(btn) {
   $('game').classList.add('wait');
   if (n !== q.ans) return wrong(btn, t);
   btn.classList.add('yes'); const el = $('sum').querySelector('.q'); el.textContent = n; el.classList.add('ok');
-  Sound.win(); FX.burst(btn, 60); birdDo('hop', 700);
-  live().forEach((e, i) => { e.classList.remove('lit'); setTimeout(() => e.classList.add('yay'), i * 50); });
-  const first = q.tries === 0;
-  s.stars++; s.streak = first ? s.streak + 1 : 0; s.last = [...s.last, first ? 1 : 0].slice(-5);
+  const first = q.tries === 0;          // the star, the confetti and the fanfare are for a first try, so guessing earns nothing
+  if (first) { Sound.win(); FX.burst(btn, 60); } else Sound.step();
+  birdDo('hop', 700);
+  live().forEach((e, i) => { setTimeout(() => e.classList.add('yay'), i * 50); });
+  if (first) s.stars++; s.streak = first ? s.streak + 1 : 0; s.last = [...s.last, first ? 1 : 0].slice(-5);
   const up = s.streak >= NEED, from = s.level;
   if (up) { if (s.level < LEVELS.length - 1) setLevel(s.level + 1); else s.streak = 0; }
-  save(); $('stars').textContent = s.stars; $('chip').classList.remove('pop'); void $('chip').offsetWidth; $('chip').classList.add('pop');
+  save(); $('stars').textContent = s.stars; $('chip').classList.remove('pop'); void $('chip').offsetWidth; $('chip').classList.toggle('pop', first);
   const fact = q.op === 'n' ? `${q.ans} ${q.name}!` : `${q.a} ${q.op === '+' ? 'plus' : 'take away'} ${q.b} is ${q.ans}.`;
   await Promise.all([say(`Yes! ${fact} ${pick(first ? PRAISE : KEPT)}`), sleep(1700)]);
   if (t !== run) return;
@@ -387,26 +397,21 @@ async function answer(btn) {
   next();
 }
 
-// a soft sound, a small shake, then the pictures light up one by one; the same question stays
+// a soft sound, a small shake, then the numbers go away until she has counted the pictures herself. They come back in
+// new places, so trying them one after another does not work. The same question stays.
 async function wrong(btn, t) {
   const q = Q; q.tries++;
   Sound.miss(); btn.classList.add('no'); birdDo('tilt', 1000);
-  const said = say(q.op === '-' ? 'Not yet. Count the ones that are left.' : "Not yet. Let's count them.");
-  await sleep(1200);
-  if (t !== run) return;
-  btn.classList.remove('no'); $('game').classList.remove('wait');
-  await said; if (t !== run) return;
-  if (q.show !== 'all') { q.show = 'all'; draw(); if (q.op === '-') { await sleep(500); if (t !== run) return; [...$('stage').querySelectorAll('.it')].slice(q.ans).forEach(e => e.classList.add('gone')); await sleep(600); } }
-  else if (q.op === '-') [...$('stage').querySelectorAll('.it')].slice(q.ans).forEach(e => e.classList.add('gone'));
-  const its = live(); its.forEach(e => e.classList.remove('lit', 'hit'));
-  for (let i = 0; i < its.length; i++) {
-    if (t !== run) return;
-    idle = 0; its[i].classList.add('lit'); Sound.tick(i);
-    // the first hint lights them up, from the second one on the bird counts aloud too
-    await Promise.all([q.tries > 1 || q.op === 'n' ? say(i + 1) : 0, sleep(480)]);
-  }
-  await sleep(500);
-  if (t === run) { idle = 0; say(words(q)); }
+  say(q.op === '-' ? 'Not yet. Tap the ones that are left, and count them.' : "Not yet. Let's count. Tap them one by one.");
+  await sleep(1200); if (t !== run) return;
+  $('answers').innerHTML = ''; shuffle(q.opts); q.count = 0; q.counting = true;
+  if (q.show !== 'all') { q.show = 'all'; draw(); }
+  if (q.op === '-') [...$('stage').querySelectorAll('.it')].slice(q.ans).forEach(e => e.classList.add('gone'));
+  live().forEach((e, i) => {
+    e.classList.remove('hit', 'nudge');
+    setTimeout(() => e.classList.add('nudge'), i * 90); setTimeout(() => e.classList.remove('nudge'), i * 90 + 550);
+  });
+  $('game').classList.remove('wait');
 }
 
 // a full-screen card with one or two big picture buttons; gives back which one she tapped
